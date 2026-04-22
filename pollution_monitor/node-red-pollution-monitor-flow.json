@@ -1,0 +1,584 @@
+[
+    {
+        "id": "mqtt-broker-config",
+        "type": "mqtt-broker",
+        "name": "EMQX Broker",
+        "broker": "broker.emqx.io",
+        "port": "1883",
+        "clientid": "node-red-pollution-monitor",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": "4",
+        "keepalive": "60",
+        "cleansession": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "mqtt-sensors",
+        "type": "mqtt in",
+        "name": "Pollution Sensors",
+        "topic": "pollution_monitor/sensors",
+        "qos": "0",
+        "datatype": "auto",
+        "broker": "mqtt-broker-config",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "x": 150,
+        "y": 100,
+        "wires": [
+            [
+                "json-parse-sensors",
+                "debug-sensors"
+            ]
+        ]
+    },
+    {
+        "id": "inject-test",
+        "type": "inject",
+        "name": "Test MQTT Connection",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "v": "pollution_monitor/test",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "pollution_monitor/test",
+        "payload": "test",
+        "payloadType": "str",
+        "x": 150,
+        "y": 400,
+        "wires": [
+            [
+                "debug-test"
+            ]
+        ]
+    },
+    {
+        "id": "debug-test",
+        "type": "debug",
+        "name": "Test Debug",
+        "active": true,
+        "tosidebar": true,
+        "console": true,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 400,
+        "y": 400,
+        "wires": []
+    },
+    {
+        "id": "mqtt-prediction",
+        "type": "mqtt in",
+        "name": "AI Prediction",
+        "topic": "pollution_monitor/prediction",
+        "qos": "0",
+        "datatype": "auto",
+        "broker": "mqtt-broker-config",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "x": 150,
+        "y": 200,
+        "wires": [
+            [
+                "json-parse-prediction",
+                "debug-prediction"
+            ]
+        ]
+    },
+    {
+        "id": "mqtt-status",
+        "type": "mqtt in",
+        "name": "Device Status",
+        "topic": "pollution_monitor/status",
+        "qos": "0",
+        "datatype": "auto",
+        "broker": "mqtt-broker-config",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "x": 150,
+        "y": 300,
+        "wires": [
+            [
+                "debug-status"
+            ]
+        ]
+    },
+    {
+        "id": "json-parse-sensors",
+        "type": "json",
+        "name": "Parse Sensor Data",
+        "property": "payload",
+        "action": "",
+        "pretty": false,
+        "x": 400,
+        "y": 100,
+        "wires": [
+            [
+                "function-split-gases",
+                "debug-parsed-sensors"
+            ]
+        ]
+    },
+    {
+        "id": "catch-json-error",
+        "type": "catch",
+        "name": "Catch JSON Errors",
+        "scope": [
+            "json-parse-sensors"
+        ],
+        "uncaught": false,
+        "x": 400,
+        "y": 140,
+        "wires": [
+            [
+                "debug-json-error"
+            ]
+        ]
+    },
+    {
+        "id": "debug-json-error",
+        "type": "debug",
+        "name": "JSON Parse Error",
+        "active": true,
+        "tosidebar": true,
+        "console": true,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 650,
+        "y": 140,
+        "wires": []
+    },
+    {
+        "id": "json-parse-prediction",
+        "type": "json",
+        "name": "Parse Prediction",
+        "property": "payload",
+        "action": "",
+        "pretty": false,
+        "x": 400,
+        "y": 200,
+        "wires": [
+            [
+                "function-format-prediction"
+            ]
+        ]
+    },
+    {
+        "id": "function-split-gases",
+        "type": "function",
+        "name": "Split Gas Values",
+        "func": "const data = msg.payload;\n\n// Get raw sensor values from Arduino\nconst mq2_raw = data.mq2 || 0;\nconst mq135_raw = data.mq135 || 0;\n\n// Convert raw ADC values (0-4095) to PPM\n// MQ2 sensor: detects LPG, CO, Smoke\n// MQ135 sensor: detects CO2, NH3, NOx\n// Using simplified conversion: PPM ≈ (raw_value / 4095) * max_range\n// For more accuracy, you would use sensor-specific calibration curves\n\n// MQ2 gases (LPG, CO, Smoke) - scale to 0-1000 ppm range\nconst mq2_ppm = Math.round((mq2_raw / 4095.0) * 1000);\n\n// MQ135 gases - CO2 uses 0-1000, NH3 and NOx use 0-500\nconst mq135_ppm_co2 = Math.round((mq135_raw / 4095.0) * 1000);\nconst mq135_ppm_nh3_nox = Math.round((mq135_raw / 4095.0) * 500);\n\n// Create separate messages for each gas\nconst gases = [\n    {name: \"LPG\", value: mq2_ppm, unit: \"ppm\", max: 1000, color: \"#ff6b6b\"},\n    {name: \"CO\", value: mq2_ppm, unit: \"ppm\", max: 1000, color: \"#ee5a6f\"},\n    {name: \"Smoke\", value: mq2_ppm, unit: \"ppm\", max: 1000, color: \"#c44569\"},\n    {name: \"CO2\", value: mq135_ppm_co2, unit: \"ppm\", max: 1000, color: \"#feca57\"},\n    {name: \"NH3\", value: mq135_ppm_nh3_nox, unit: \"ppm\", max: 500, color: \"#ff9ff3\"},\n    {name: \"NOx\", value: mq135_ppm_nh3_nox, unit: \"ppm\", max: 500, color: \"#54a0ff\"}\n];\n\nconst outputs = [];\nfor (let i = 0; i < gases.length; i++) {\n    outputs.push({\n        payload: gases[i].value,\n        topic: gases[i].name,\n        gasName: gases[i].name,\n        unit: gases[i].unit,\n        max: gases[i].max,\n        color: gases[i].color,\n        rawData: data\n    });\n}\nreturn outputs;",
+        "outputs": 6,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 650,
+        "y": 100,
+        "wires": [
+            [
+                "gauge-lpg"
+            ],
+            [
+                "gauge-co"
+            ],
+            [
+                "gauge-smoke"
+            ],
+            [
+                "gauge-co2"
+            ],
+            [
+                "gauge-nh3"
+            ],
+            [
+                "gauge-nox"
+            ]
+        ]
+    },
+    {
+        "id": "function-format-prediction",
+        "type": "function",
+        "name": "Format ML Prediction",
+        "func": "const data = msg.payload;\nconst labels = [\"Good\", \"Satisfactory\", \"Moderate\", \"Poor\", \"Very Poor\", \"Severe\"];\nconst colors = [\"#2ecc71\", \"#27ae60\", \"#f39c12\", \"#e67e22\", \"#e74c3c\", \"#c0392b\"];\nconst bgColors = [\"#d5f4e6\", \"#d5f4e6\", \"#fef5e7\", \"#fdebd0\", \"#fadbd8\", \"#f1948a\"];\n\nconst index = data.index || 0;\nconst label = data.label || labels[index];\n\nmsg.payload = label;\nmsg.quality = label;\nmsg.index = index;\nmsg.confidence = data.confidence || 0;\nmsg.color = colors[index] || \"gray\";\nmsg.bgColor = bgColors[index] || \"#ecf0f1\";\nmsg.description = \"Air Quality Index: \" + (index + 1) + \"/6\";\nmsg.aqiValue = index;\n\nreturn msg;",
+        "outputs": 1,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 650,
+        "y": 200,
+        "wires": [
+            [
+                "text-ml-prediction",
+                "function-aqi-value",
+                "text-ml-details"
+            ]
+        ]
+    },
+    {
+        "id": "function-aqi-value",
+        "type": "function",
+        "name": "Extract AQI Value",
+        "func": "msg.payload = msg.aqiValue || msg.index || 0;\nreturn msg;",
+        "outputs": 1,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 900,
+        "y": 240,
+        "wires": [
+            [
+                "gauge-aqi"
+            ]
+        ]
+    },
+    {
+        "id": "gauge-lpg",
+        "type": "ui_gauge",
+        "name": "LPG Gauge",
+        "group": "gases-group-row1",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "gtype": "gage",
+        "title": "LPG (Liquefied Petroleum Gas)",
+        "label": "ppm",
+        "format": "{{value}}",
+        "min": 0,
+        "max": 1000,
+        "colors": [
+            "#2ecc71",
+            "#f39c12",
+            "#e74c3c"
+        ],
+        "seg1": "400",
+        "seg2": "700",
+        "x": 900,
+        "y": 40,
+        "wires": []
+    },
+    {
+        "id": "gauge-co",
+        "type": "ui_gauge",
+        "name": "CO Gauge",
+        "group": "gases-group-row1",
+        "order": 2,
+        "width": 0,
+        "height": 0,
+        "gtype": "gage",
+        "title": "CO (Carbon Monoxide)",
+        "label": "ppm",
+        "format": "{{value}}",
+        "min": 0,
+        "max": 1000,
+        "colors": [
+            "#2ecc71",
+            "#f39c12",
+            "#e74c3c"
+        ],
+        "seg1": "400",
+        "seg2": "700",
+        "x": 900,
+        "y": 100,
+        "wires": []
+    },
+    {
+        "id": "gauge-smoke",
+        "type": "ui_gauge",
+        "name": "Smoke Gauge",
+        "group": "gases-group-row1",
+        "order": 3,
+        "width": 0,
+        "height": 0,
+        "gtype": "gage",
+        "title": "Smoke",
+        "label": "ppm",
+        "format": "{{value}}",
+        "min": 0,
+        "max": 1000,
+        "colors": [
+            "#2ecc71",
+            "#f39c12",
+            "#e74c3c"
+        ],
+        "seg1": "400",
+        "seg2": "700",
+        "x": 900,
+        "y": 160,
+        "wires": []
+    },
+    {
+        "id": "gauge-co2",
+        "type": "ui_gauge",
+        "name": "CO2 Gauge",
+        "group": "gases-group-row2",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "gtype": "gage",
+        "title": "CO2 (Carbon Dioxide)",
+        "label": "ppm",
+        "format": "{{value}}",
+        "min": 0,
+        "max": 1000,
+        "colors": [
+            "#2ecc71",
+            "#f39c12",
+            "#e74c3c"
+        ],
+        "seg1": "400",
+        "seg2": "700",
+        "x": 900,
+        "y": 220,
+        "wires": []
+    },
+    {
+        "id": "gauge-nh3",
+        "type": "ui_gauge",
+        "name": "NH3 Gauge",
+        "group": "gases-group-row2",
+        "order": 2,
+        "width": 0,
+        "height": 0,
+        "gtype": "gage",
+        "title": "NH3 (Ammonia)",
+        "label": "ppm",
+        "format": "{{value}}",
+        "min": 0,
+        "max": 500,
+        "colors": [
+            "#2ecc71",
+            "#f39c12",
+            "#e74c3c"
+        ],
+        "seg1": "200",
+        "seg2": "350",
+        "x": 900,
+        "y": 280,
+        "wires": []
+    },
+    {
+        "id": "gauge-nox",
+        "type": "ui_gauge",
+        "name": "NOx Gauge",
+        "group": "gases-group-row2",
+        "order": 3,
+        "width": 0,
+        "height": 0,
+        "gtype": "gage",
+        "title": "NOx (Nitrogen Oxides)",
+        "label": "ppm",
+        "format": "{{value}}",
+        "min": 0,
+        "max": 500,
+        "colors": [
+            "#2ecc71",
+            "#f39c12",
+            "#e74c3c"
+        ],
+        "seg1": "200",
+        "seg2": "350",
+        "x": 900,
+        "y": 340,
+        "wires": []
+    },
+    {
+        "id": "text-ml-prediction",
+        "type": "ui_text",
+        "name": "ML Prediction Display",
+        "group": "ml-group",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "format": "<div style=\"text-align:center; padding:20px; background-color:{{msg.bgColor}}; border-radius:10px; border:3px solid {{msg.color}};\"><h1 style=\"color:{{msg.color}}; margin:0; font-size:48px;\">{{msg.payload}}</h1><p style=\"color:#7f8c8d; margin:10px 0 0 0; font-size:18px;\">{{msg.description}}</p></div>",
+        "layout": "row-spread",
+        "font": "18",
+        "fontSize": "14",
+        "color": "",
+        "className": "",
+        "x": 900,
+        "y": 200,
+        "wires": []
+    },
+    {
+        "id": "gauge-aqi",
+        "type": "ui_gauge",
+        "name": "Air Quality Index",
+        "group": "ml-group",
+        "order": 2,
+        "width": 0,
+        "height": 0,
+        "gtype": "gage",
+        "title": "ML Air Quality Index",
+        "label": "Index",
+        "format": "{{value}}",
+        "min": 0,
+        "max": 5,
+        "colors": [
+            "#2ecc71",
+            "#27ae60",
+            "#f39c12",
+            "#e67e22",
+            "#e74c3c",
+            "#c0392b"
+        ],
+        "seg1": "2",
+        "seg2": "4",
+        "x": 900,
+        "y": 260,
+        "wires": []
+    },
+    {
+        "id": "text-ml-details",
+        "type": "ui_text",
+        "name": "ML Details",
+        "group": "ml-group",
+        "order": 3,
+        "width": 0,
+        "height": 0,
+        "format": "<div style=\"padding:15px; background-color:#ecf0f1; border-radius:8px;\"><strong>ML Model Prediction:</strong><br/>Quality: <span style=\"color:{{msg.color}}; font-weight:bold;\">{{msg.quality}}</span><br/>Confidence Score: {{msg.confidence}}<br/>Index: {{msg.index}}/5</div>",
+        "layout": "row-spread",
+        "font": "18",
+        "fontSize": "14",
+        "color": "",
+        "className": "",
+        "x": 900,
+        "y": 320,
+        "wires": []
+    },
+    {
+        "id": "debug-sensors",
+        "type": "debug",
+        "name": "Raw Sensors Data",
+        "active": true,
+        "tosidebar": true,
+        "console": true,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 400,
+        "y": 40,
+        "wires": []
+    },
+    {
+        "id": "debug-prediction",
+        "type": "debug",
+        "name": "Raw Prediction",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 400,
+        "y": 160,
+        "wires": []
+    },
+    {
+        "id": "debug-status",
+        "type": "debug",
+        "name": "Device Status",
+        "active": true,
+        "tosidebar": true,
+        "console": true,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 400,
+        "y": 260,
+        "wires": []
+    },
+    {
+        "id": "debug-parsed-sensors",
+        "type": "debug",
+        "name": "Parsed Sensor Data",
+        "active": true,
+        "tosidebar": true,
+        "console": true,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 650,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "gases-group-row1",
+        "type": "ui_group",
+        "name": "Gas Concentrations - Row 1",
+        "tab": "dashboard-tab",
+        "order": 1,
+        "disp": true,
+        "width": "6",
+        "className": ""
+    },
+    {
+        "id": "gases-group-row2",
+        "type": "ui_group",
+        "name": "Gas Concentrations - Row 2",
+        "tab": "dashboard-tab",
+        "order": 2,
+        "disp": true,
+        "width": "6",
+        "className": ""
+    },
+    {
+        "id": "ml-group",
+        "type": "ui_group",
+        "name": "ML Model Prediction",
+        "tab": "dashboard-tab",
+        "order": 3,
+        "disp": true,
+        "width": "6",
+        "className": ""
+    },
+    {
+        "id": "dashboard-tab",
+        "type": "ui_tab",
+        "name": "Pollution Monitor",
+        "icon": "dashboard",
+        "order": 1,
+        "disabled": false,
+        "hidden": false
+    }
+]
